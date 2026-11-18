@@ -2,6 +2,26 @@
 
 > 按版本倒序记录。更早的版本见 GitHub Releases。
 
+## 0.2.2 · 2026-11-18 — 相对 0.2.1
+
+**修复**
+
+- `.litematic` 投影读取：调色板超过 32 种方块时方块数据错位，预览里的方块和实际落成的方块都会放错。
+- 落成动画阶段的方块外观：楼梯内外拐角、花草的十字形状现在与方块一致；mod 方块优先按方块自身形状显示，形状不可用时退回烘焙模型。
+- 已知限制见 README 的「落成动画」一节。
+
+配置文件与 0.2.1 兼容，可直接沿用。
+
+**Fixed**
+
+- `.litematic` blueprints: with more than 32 palette entries the block data was misaligned, so blocks were placed incorrectly in the preview and in the final structure.
+- Block appearance in the reveal animation: stair corners and plant crosses now match the block; modded blocks use their own shape where available and fall back to the baked model otherwise.
+- Known limitations are listed under "Reveal animation" in the README.
+
+Configuration is compatible with 0.2.1 and can be reused unchanged.
+
+---
+
 ## 0.2.1 · 2026-11-18 — 相对 0.2.0
 
 ### 中文
