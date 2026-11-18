@@ -55,11 +55,21 @@ Enable `structure.enabled` to display the structure footprint on the selection m
 - When installed with the Yard series, the selected position is used as the yard plot; the Yard series plans the building and spawn point.
 - Neither side requires the other; both can be installed separately or together.
 
+## Versions and downloads
+
+Each jar targets exactly one "Minecraft version + loader" pair, and the file name says which:
+
+| File | For |
+|---|---|
+| `yardsite-0.2.1+1.21.1-neoforge.jar` | Minecraft 1.21.1 · NeoForge 21.1.x · Java 21 |
+| `yardsite-0.2.1+1.20.1-forge.jar` | Minecraft 1.20.1 · Forge 47.x · Java 17 |
+
+Drop it into `mods/`. No required dependencies. See [CHANGELOG.md](CHANGELOG.md) for what changed.
+
 ## Requirements
 
-- Minecraft 1.21.1, NeoForge 21.1.x, Java 21.
 - No required dependencies. Projection files are parsed by this mod.
-- Sodium is optional. When installed, the handover between real terrain and the sandbox is more precise; without it, functionality is unaffected.
+- Sodium is not required (Sodium support was removed in 0.2.1 — vanilla rendering performs the same).
 - Applies to single-player and LAN world creation only. Dedicated servers do not have this flow.
 
 ## Configuration
@@ -104,12 +114,31 @@ Biome color adjustments are stored in `config/yardsite/site_biome_colors.json`.
 
 ## Building
 
+The repository root is only a container. **Each version shell is its own Gradle build** — point the shared wrapper at it with `-p`:
+
 ```bash
-./gradlew build       # jar output in build/libs/
-./gradlew runClient   # development client
+./gradlew -p neoforge-1.21.1 build     # 1.21.1 NeoForge → dist/
+./gradlew -p forge-1.20.1    build     # 1.20.1 Forge     → dist/
+./gradlew -p neoforge-1.21.1 runClient # development client
 ```
 
-Sodium is used only for optional compile-time culling hooks. Place the corresponding Sodium jar in `libs/` to enable them; the build succeeds without it.
+Layout:
+
+- `common/` — loader- and version-agnostic shared core (the only copy of the source)
+- `neoforge-1.21.1/`, `forge-1.20.1/` — version shells: platform implementation, loader resources, build scripts
+
+No third-party compile-time dependencies, so there is no `libs/`.
+
+### 1.20.1 Forge (legacy)
+
+`forge-1.20.1/` is a **separate Gradle build** (ForgeGradle 6 + MixinGradle) that shares the same core sources rather than duplicating them:
+
+1. `generateForgeSources` copies `common/src/main/java` into `forge-1.20.1/build/generated/forge-src`;
+2. a short table of exact string replacements (in `forge-1.20.1/build.gradle`) adapts the 1.20.1 API differences;
+3. the result is compiled together with the Forge platform classes in `forge-1.20.1/src/main/java/dev/yard/site/platform/forge`.
+
+So **there is still only one copy of the core code**: edit `common/` once, and both jars pick it up. Changes that only touch one shell directory (mods.toml, mixins, platform classes, replacements) do not affect the other jars. The jar lands in `dist/` and is not committed.
+
 
 ## Development notes
 
