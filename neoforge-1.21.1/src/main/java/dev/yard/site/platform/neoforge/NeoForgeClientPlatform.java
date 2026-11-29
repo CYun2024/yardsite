@@ -31,4 +31,9 @@ public final class NeoForgeClientPlatform implements ClientPlatform {
     public Screen messageScreen(Component title) {
         return new GenericMessageScreen(title);
     }
+
+    @Override
+    public boolean fadeShaderReady() {
+        return NeoForgeVbo.fadeReady();
+    }
 }

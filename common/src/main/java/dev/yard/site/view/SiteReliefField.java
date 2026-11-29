@@ -42,8 +42,12 @@ final class SiteReliefField implements SiteField {
     private final int baseBlockZ;
 
     private final boolean[] inside = new boolean[COLUMNS * COLUMNS];
+    /** 落成动画自己的圆形收边系数（这张画面保留圆形风格）。 */
     private final float[] edgeFadeTable = new float[COLUMNS * COLUMNS];
+    /** 第一次被画的时间（微秒，含逐柱错峰；0 = 还没画过）。 */
     private final long[] bornAt = new long[COLUMNS * COLUMNS];
+    /** 同帧新柱的逐柱错峰状态（见 {@link SiteField#REVEAL_STAGGER_US}，渲染线程专用）。 */
+    private final SiteField.RevealStagger revealStagger = new SiteField.RevealStagger();
     /**
      * 一格的数据要问粗场（平台/颜色/群系），每帧每格都要问一遍；格子按行扫，
      * 同一个区块连着 4 格，所以留<b>一个区块的缓存</b>就能把查询砍到四分之一。
@@ -199,13 +203,19 @@ final class SiteReliefField implements SiteField {
         return inside[index] && chunk(chunkXOf(ci), chunkZOf(cj)).known;
     }
 
+    /** 落成动画的圆形收边（这张画面保留圆形风格，见 {@link SiteField#edgeFade}）。 */
+    @Override
+    public float edgeFade(int ci, int cj) {
+        return edgeFadeTable[cj * COLUMNS + ci];
+    }
+
     @Override
     public long drawnAt(int ci, int cj, long now) {
         int index = cj * COLUMNS + ci;
         long born = bornAt[index];
         if (born == 0L) {
-            bornAt[index] = now;
-            born = now;
+            born = revealStagger.born(now);
+            bornAt[index] = born;
         }
         return born;
     }
@@ -273,8 +283,14 @@ final class SiteReliefField implements SiteField {
     }
 
     @Override
-    public float edgeFade(int ci, int cj) {
-        return edgeFadeTable[cj * COLUMNS + ci];
+    public int originColumnX() {
+        // 窗口固定、一格 4 方块：0 号格所属的世界柱坐标按方块折回（这个场不拖动，坐标恒定）
+        return Math.floorDiv(baseBlockX, (int) coarse.step() * (int) coarse.perColumn());
+    }
+
+    @Override
+    public int originColumnZ() {
+        return Math.floorDiv(baseBlockZ, (int) coarse.step() * (int) coarse.perColumn());
     }
 
     @Override

@@ -22,6 +22,11 @@ public final class EndVertexConsumer implements VertexConsumer {
         this.delegate = delegate;
     }
 
+    /** 里面那个真正的消费者（{@code BufferBuilder}）。热路径用来绕开这层转发，见 FastVertexForge。 */
+    public VertexConsumer raw() {
+        return delegate;
+    }
+
     @Override
     public VertexConsumer vertex(double x, double y, double z) {
         delegate.vertex(x, y, z);

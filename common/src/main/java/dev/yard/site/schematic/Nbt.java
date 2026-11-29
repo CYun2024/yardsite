@@ -38,10 +38,18 @@ final class Nbt {
     private static final int TAG_COMPOUND = 10;
 
     /**
-     * 单个数组/列表的长度上限：坏文件或恶意文件别把内存撑爆。
+     * 单个二进制数组最多多少<b>字节</b>。
      *
-     * <p>8M 已经远超实际需要（{@code structure.maxVoxels} 默认 400 万格，按每格 4 字节的
-     * BlockStates 算也就 2M 个 long），所以这里只是兜底，正常文件碰不到。
+     * <p>按字节设额度而不是按元素个数：{@code structure.maxVoxels} 现在能到 1 亿格，
+     * .schem 的 {@code BlockData}（每格 1~2 字节 varint）和 litematic 的 {@code BlockStates}
+     * （long 打包）都会超过原来 8M 元素这条线，而它们每个元素才 1~8 字节。
+     * 256 MB 是「放进 1 亿格的常见编码、又不至于让坏文件一口吃掉整个堆」的量级。
+     */
+    private static final long MAX_ARRAY_BYTES = 256L * 1024 * 1024;
+
+    /**
+     * 列表最多多少元素：列表里每个元素都是一个独立对象（compound 更贵），
+     * 8M 已经能吃掉几百 MB，所以这条<b>不</b>跟着数组一起放宽。
      */
     private static final int MAX_ELEMENTS = 8 * 1024 * 1024;
 
@@ -101,7 +109,7 @@ final class Nbt {
             case 6:
                 return in.readDouble();
             case 7: {
-                int n = length(in.readInt());
+                int n = arrayLength(in.readInt(), 1);
                 byte[] data = new byte[n];
                 in.readFully(data);
                 return data;
@@ -120,13 +128,13 @@ final class Nbt {
             case 10:
                 return readCompound(in);
             case 11: {
-                int n = length(in.readInt());
+                int n = arrayLength(in.readInt(), 4);
                 int[] data = new int[n];
                 for (int i = 0; i < n; i++) data[i] = in.readInt();
                 return data;
             }
             case 12: {
-                int n = length(in.readInt());
+                int n = arrayLength(in.readInt(), 8);
                 long[] data = new long[n];
                 for (int i = 0; i < n; i++) data[i] = in.readLong();
                 return data;
@@ -136,9 +144,18 @@ final class Nbt {
         }
     }
 
+    /** 列表长度：按元素个数卡（每个元素是对象）。 */
     private static int length(int n) throws IOException {
         if (n < 0 || n > MAX_ELEMENTS) {
-            throw new IOException("NBT 数组长度异常：" + n);
+            throw new IOException("NBT 列表长度异常：" + n);
+        }
+        return n;
+    }
+
+    /** 二进制数组长度：按字节卡（byte[] 1 B、int[] 4 B、long[] 8 B 一个元素）。 */
+    private static int arrayLength(int n, int elementBytes) throws IOException {
+        if (n < 0 || (long) n * elementBytes > MAX_ARRAY_BYTES) {
+            throw new IOException("NBT 数组过长：" + n + " 个元素 × " + elementBytes + " B");
         }
         return n;
     }

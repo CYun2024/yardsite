@@ -23,6 +23,8 @@ public final class SurfaceReload {
             @Override
             protected void apply(Void unused, ResourceManager resourceManager, ProfilerFiller profiler) {
                 SurfaceLooks.invalidate();
+                // 地物面片的颜色全来自贴图：换资源包后按新贴图重建
+                SitePropMeshes.invalidate();
             }
         };
     }

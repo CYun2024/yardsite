@@ -73,6 +73,9 @@ repositories {
 // （本工程嵌在 site 仓库里，monorepo 与独立仓库两种布局下 ../common/src/main/java 都成立）。
 def generatedForgeSources = layout.buildDirectory.dir('generated/forge-src')
 def generateForgeSources = tasks.register('generateForgeSources', Sync) {
+    // filter 的读写默认跟随 JVM 默认字符集：中文 Windows 的 Gradle 守护进程是 GBK，会把 common 的
+    // UTF-8 中文注释读成乱码（2026-11-22 全量编译红就是它）。显式钉死 UTF-8，换机器/换 JVM 都稳。
+    filteringCharset = 'UTF-8'
     from('../common/src/main/java') {
         // 1.20.1 有专门替代实现的两个 mixin 不进来（common 里不再有加载器专属代码，无需排除平台包）
         exclude 'dev/yard/site/mixin/CameraMixin.java'
@@ -97,6 +100,12 @@ def generateForgeSources = tasks.register('generateForgeSources', Sync) {
                         'ResourceLocation.tryParse("minecraft:unknown")')
                 .replace('ResourceLocation.parse(', 'ResourceLocation.tryParse(')
                 .replace('GameRules.RULE_SPAWN_CHUNK_RADIUS', 'GameRules.RULE_SPAWN_RADIUS')
+                // NbtAccounter.create(long) / NbtIo.readCompressed(in, NbtAccounter) 都是 1.20.5+
+                // 的签名；1.20.1 只有单参 readCompressed（内部自带 UNLIMITED 配额，读的是游戏 jar
+                // 里自己的模板，不设限没有风险）。先换工厂再砍第二参，两步都落在同一行。
+                .replace('NbtAccounter.create(', 'new NbtAccounter(')
+                .replace('NbtIo.readCompressed(in, new NbtAccounter(0x100000L))', 'NbtIo.readCompressed(in)')
+                .replace('NbtIo.readCompressed(in, new NbtAccounter(0x200000L))', 'NbtIo.readCompressed(in)')
                 .replace('c.addVertex(', 'c.vertex(')
                 .replace('drawMap(g, mouseX, mouseY);', 'drawMap(g, this.lastMouseX, this.lastMouseY);')
                 .replace('getEyePosition(partialTick)', 'getEyePosition(lastPartialTick)')
@@ -111,6 +120,8 @@ def generateForgeSources = tasks.register('generateForgeSources', Sync) {
         // 取消费者的地方统一换成自动补 endVertex 的包装
         out = out.replace('return consumer;   // FORGE_WRAP',
                 'return new dev.yard.site.platform.forge.EndVertexConsumer(consumer);')
+        // 高频顶点（落成沙盘一帧二十多万个）：直接写 BufferBuilder，省掉包装层的两次转发
+        out = out.replace('FastVertex.put(', 'dev.yard.site.platform.forge.FastVertexForge.put(')
         return out
     }
 }
@@ -141,10 +152,12 @@ generateForgeSources.configure {
 
 tasks.register('copyJarToDist', Copy) {
     dependsOn 'reobfJar'
-    from(layout.buildDirectory.dir('libs')) {
-        include '*.jar'
-        exclude '*-sources.jar', '*-javadoc.jar'
-    }
+    // 只拷当前 jar：build/libs 会累积历史版本，整个目录拷过去会把旧版本一起带进 dist
+    outputs.upToDateWhen { false }
+    def jarTask = tasks.named('jar', Jar)
+    from(jarTask)
+    include '*.jar'
+    exclude '*-sources.jar', '*-javadoc.jar'
     // 产物落点：monorepo 统一进 yard/dist；独立仓库（yardsite 根）进 <repo>/dist（已被 .gitignore 忽略）。
     // 这份 build 文件两种目录布局都要能跑，所以按"上一级三层的 yardcreator/settings.gradle.kts 在不在"判断。
     def forgeDir = rootProject.projectDir
@@ -152,6 +165,22 @@ tasks.register('copyJarToDist', Copy) {
     into(new File(threeUp, 'yardcreator/settings.gradle.kts').isFile()
             ? new File(threeUp, 'dist')
             : new File(forgeDir.parentFile, 'dist'))
+    doFirst {
+        def current = jarTask.get().archiveFileName.get()
+        // 文件名形如 yardsite-0.3.0+1.20.1-forge.jar：只清同一加载器外壳的旧版本，
+        // 别把 neoforge 外壳的 jar 也删了。
+        def loaderSuffix = current.substring(current.indexOf('+'))
+        layout.buildDirectory.dir('libs').get().asFile.listFiles()?.each { f ->
+            if (f.name.startsWith('yardsite-') && f.name.endsWith(loaderSuffix) && f.name != current) {
+                f.delete()
+            }
+        }
+        destinationDir.listFiles()?.each { f ->
+            if (f.name.startsWith('yardsite-') && f.name.endsWith(loaderSuffix) && f.name != current) {
+                f.delete()
+            }
+        }
+    }
 }
 
 tasks.named('build') {

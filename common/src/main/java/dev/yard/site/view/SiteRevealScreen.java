@@ -22,6 +22,8 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import org.lwjgl.glfw.GLFW;
 
+import java.util.HashMap;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -106,8 +108,12 @@ public class SiteRevealScreen extends Screen {
     /**
      * 等待圈已经露完之后，最多再给门口这片这么久（毫秒）：视距边缘那几列可能永远编不完，
      * 不能让它把人吊死。
+     *
+     * <p>2026-11-26 实测：日志里「门口那片未就位、按宽限 1205 ms 放行」—— 也就是落机这
+     * 3.4 秒里门口还有区块在编译上传，卡顿就叠在镜头上。1200 ms 太短，改成 4 秒：
+     * 多半能在落机前把门口（半径 6）编完，落机过程就安静了。真要编不完，4 秒后照样走。
      */
-    private static final long GATE_GRACE_MS = 1_200L;
+    private static final long GATE_GRACE_MS = 4_000L;
     /** 总上限：动画再好看也不能把人关在外面。 */
     private static final int HARD_CAP_MS = 60_000;
 
@@ -174,6 +180,86 @@ public class SiteRevealScreen extends Screen {
     private boolean placedInCorridor;
 
     private long frameNow;
+
+    // ── 动画期间给区块生成让路 ──────────────────────────────────────────
+
+    /**
+     * 被压过优先级的线程 → 原优先级。动画结束时按这份记录恢复。
+     */
+    private static final Map<Thread, Integer> throttledThreads = new HashMap<>();
+    /** 上一次补枚举线程的时刻（服务端线程可能动画开始后才建出来，要定期补抓）。 */
+    private long throttleCheckAt;
+
+    /**
+     * 建世界那十几秒里，区块生成的实际承担者是内置服务端线程（{@code Server thread}）和
+     * 原版后台线程池（{@code Worker-Main-N}）：它们把核吃满，渲染线程被饿出 100~1500 ms
+     * 的长帧（diagFrame 的「落成卡帧」里就是它），镜头 morph 就一卡一卡。这里把这两类
+     * 线程的优先级压低两档（本 mod 自己的采样线程本来就是 NORM-2，见 ChunkSitePlanner），
+     * 调度器优先把时间片留给渲染线程；生成照常进行，只是让路。收场时 {@link #restoreThreadPriorities()}。
+     *
+     * <p>只治「被生成线程饿掉」的卡：GC 停顿和网格上传优先级帮不上，那些由动画时钟的
+     * 单帧封顶去掩盖。优先级只是调度建议，压低了也不会弄坏生成流程。
+     *
+     * <p><b>2026-11-28 23:08 实机之后默认改成只压 {@code Worker-Main}</b>：那一版烘焙直绘
+     * 上线后，本屏成本掉到 0~3 ms，渲染线程已经不再被饿 —— 剩下的长帧全是「等」：
+     * {@code 455 ms（沙盘 0）} 罩着 {@code setLevel} 的区块网格上传，{@code 767 ms} 紧跟着
+     * {@code [Render thread] 准备生成区域中：0%}，{@code 122 ms} 罩着
+     * {@code [Server thread] 结构已铺完…用了 1 tick（1348 ms）}。而 {@code Server thread}
+     * 正是动画在等的那个线程，把它压低只会让 1348 ms 变成更久。
+     * 要退回旧行为：{@code -Dyardsite.reveal.throttle=all}；全关：{@code =off}。
+     */
+    private static final String THROTTLE_MODE = throttleMode();
+
+    private static String throttleMode() {
+        String raw = System.getProperty("yardsite.reveal.throttle", "workers");
+        if (raw == null) return "workers";
+        String mode = raw.trim().toLowerCase(java.util.Locale.ROOT);
+        return mode.isEmpty() ? "workers" : mode;
+    }
+
+    private void throttleBackgroundThreads() {
+        if ("off".equals(THROTTLE_MODE)) return;
+        boolean includeServer = "all".equals(THROTTLE_MODE);
+        Thread[] threads = new Thread[Math.max(Thread.activeCount() * 2, 32)];
+        int count = Thread.enumerate(threads);
+        boolean added = false;
+        for (int i = 0; i < count; i++) {
+            Thread thread = threads[i];
+            if (thread == null || throttledThreads.containsKey(thread)) continue;
+            String name = thread.getName();
+            boolean worker = name.startsWith("Worker-Main-");
+            // Server thread 是动画在等的对象（结构铺设 / 出生区生成都在它身上），默认不压
+            if (!worker && !(includeServer && name.equals("Server thread"))) continue;
+            try {
+                throttledThreads.put(thread, thread.getPriority());
+                thread.setPriority(Math.max(Thread.MIN_PRIORITY, thread.getPriority() - 2));
+                added = true;
+            } catch (RuntimeException ignored) {
+                // 线程刚好退出或没有权限：跳过，别让动画挂掉
+            }
+        }
+        if (added && YardSiteLog.debugEnabled()) {
+            YardSiteLog.debug("落成动画：已把 " + throttledThreads.size() + " 条后台线程（"
+                    + (includeServer ? "Server thread / Worker-Main" : "Worker-Main")
+                    + "）优先级压低，收场时恢复（模式 " + THROTTLE_MODE + "）");
+        }
+    }
+
+    /** 按 {@link #throttledThreads} 的记录恢复原优先级（线程已退出的自然不用管）。 */
+    private static void restoreThreadPriorities() {
+        if (throttledThreads.isEmpty()) return;
+        int restored = 0;
+        for (Map.Entry<Thread, Integer> entry : throttledThreads.entrySet()) {
+            try {
+                entry.getKey().setPriority(entry.getValue());
+                restored++;
+            } catch (RuntimeException ignored) {
+                // 线程已经退出：setPriority 是无操作或抛异常，都不影响收场
+            }
+        }
+        throttledThreads.clear();
+        YardSiteLog.debug("落成动画收场：恢复 " + restored + " 条后台线程优先级");
+    }
 
     private boolean hudWasHidden;
     private boolean hudTouched;
@@ -271,6 +357,10 @@ public class SiteRevealScreen extends Screen {
     public void removed() {
         if (active == this) active = null;
         RevealCinematics.setAerial(false);
+        restoreThreadPriorities();
+        // 落成烘焙的显存缓冲和打包线程归这里收（界面不会再用同一个渲染器）
+        if (world != null) world.close();
+        ChunkLoadDiagnostics.setPaused(false);
         restoreInvulnerability(this.minecraft);
         if (this.minecraft != null) {
             this.minecraft.gameRenderer.setRenderHand(true);
@@ -294,6 +384,11 @@ public class SiteRevealScreen extends Screen {
             YardSiteLog.debug("落成动画撞到总上限，直接收场");
             finish();
             return;
+        }
+        // 服务端线程在建世界流程里才建出来：每 500 ms 补枚举一次，把新冒出来的也压住
+        if (now - throttleCheckAt >= 500L) {
+            throttleCheckAt = now;
+            throttleBackgroundThreads();
         }
         SitePlan plan = SiteRevealState.plan();
         if (plan == null) {
@@ -380,6 +475,9 @@ public class SiteRevealScreen extends Screen {
                 descendAt = now;
                 descendLastAt = now;
                 prepareDescent();
+                // 落机这几秒别再跑「625 个区块」的诊断扫描：那几毫秒是我们自己加的，
+                // 正好压在最不能卡的地方（见 ChunkLoadDiagnostics#paused）
+                ChunkLoadDiagnostics.setPaused(true);
                 YardSiteLog.debug("沙盘散完，开始落机（点创建后 " + (now - openedAt) + " ms）");
             }
         }
@@ -833,6 +931,12 @@ public class SiteRevealScreen extends Screen {
     private long diagMaxWorldNs;
     private long diagGcCount;
     private long diagGcMillis;
+    private long diagGapNsSum;
+    private long diagMaxGapNs;
+    private long diagMaxVerts;
+    private long diagUploadBytes;
+    private long diagUploadNs;
+    private long diagUploadCount;
 
     /** 每帧的诊断：只在 {@code -Dyardsite.debug=true} 时跑，否则连 GC 计数都不查（这是每帧路径）。 */
     private void diagFrame(long frameStart, long advanceNs, long worldNs) {
@@ -847,6 +951,11 @@ public class SiteRevealScreen extends Screen {
         diagMaxAdvanceNs = Math.max(diagMaxAdvanceNs, advanceNs);
         diagWorldNsSum += worldNs;
         diagMaxWorldNs = Math.max(diagMaxWorldNs, worldNs);
+        // 「本屏」只算我们自己的渲染；帧间隔减掉本屏 = 屏外（区块/GC/GPU 排队）。
+        // 上一轮就是靠这个分辨出「47~50 fps 但本屏 0 ms」那一段的成本在 GPU 填充率。
+        diagGapNsSum += Math.max(0L, deltaNs);
+        diagMaxGapNs = Math.max(diagMaxGapNs, deltaNs);
+        if (world != null) diagMaxVerts = Math.max(diagMaxVerts, world.bakedVertCount());
 
         if (deltaNs > 100_000_000L) {
             YardSiteLog.debug("落成卡帧：" + (deltaNs / 1_000_000L) + " ms"
@@ -861,19 +970,33 @@ public class SiteRevealScreen extends Screen {
         long frames = Math.max(1L, diagFrames);
         long gcCount = diagGcTotal();
         long gcMillis = diagGcMillis();
+        long windowMs = Math.max(1L, nowMs - diagLastReportMs);
+        long upBytes = world != null ? world.uploadedBytes() : 0L;
+        long upDelta = upBytes - diagUploadBytes;
+        long upNsDelta = (world != null ? world.uploadedNs() : 0L) - diagUploadNs;
+        long upCountDelta = (world != null ? world.uploadCount() : 0L) - diagUploadCount;
+        long avgUploadMs = upCountDelta > 0 ? upNsDelta / upCountDelta / 1_000_000L : 0L;
+        long gapMs = diagGapNsSum / frames / 1_000_000L;
+        long frameMs = diagFrameNsSum / frames / 1_000_000L;
         YardSiteLog.debug("落成帧：" + diagFrames + " 帧，本屏平均 "
-                + (diagFrameNsSum / frames / 1_000_000L) + " ms / 最大 "
+                + frameMs + " ms / 最大 "
                 + (diagMaxFrameNs / 1_000_000L) + " ms；advance 平均 "
                 + (diagAdvanceNsSum / frames / 1_000_000L) + "/最大 " + (diagMaxAdvanceNs / 1_000_000L)
                 + " ms；沙盘 平均 " + (diagWorldNsSum / frames / 1_000_000L) + "/最大 "
                 + (diagMaxWorldNs / 1_000_000L) + " ms（柱子 " + (world != null ? world.lastCells() : 0)
-                + "）；最后帧 [收集 "
+                + "）；帧间隔 平均 " + gapMs + "/最大 " + (diagMaxGapNs / 1_000_000L)
+                + " ms（屏外 " + Math.max(0L, gapMs - frameMs) + "）；顶点 最大 " + diagMaxVerts
+                + "，上传 " + upCountDelta + " 次/均 " + avgUploadMs + " ms（"
+                + (upDelta / 1024L / 1024L * 1000L / windowMs) + " MB/s）；直绘 [画 "
+                + (world != null ? world.bakeStageMicros() : "-") + "] µs；最后帧 [收集 "
                 + (world != null ? world.lastCollectNs() / 1_000_000L : 0L) + " / 排序 "
                 + (world != null ? world.lastSortNs() / 1_000_000L : 0L) + " / 绘制 "
                 + (world != null ? world.lastDrawNs() / 1_000_000L : 0L) + " / flush "
                 + (world != null ? world.lastFlushNs() / 1_000_000L : 0L)
                 + "]；GC +" + (gcCount - diagGcCount) + " 次/+" + (gcMillis - diagGcMillis)
-                + " ms；阶段 " + diagPhase());
+                + " ms；路径 " + (world != null && world.bakedActive() ? "GPU烘焙直绘" : "CPU逐柱")
+                + (world != null ? "（" + world.bakeCounters() + "）" : "")
+                + "；阶段 " + diagPhase());
         diagLastReportMs = nowMs;
         diagFrames = 0;
         diagFrameNsSum = 0;
@@ -884,6 +1007,12 @@ public class SiteRevealScreen extends Screen {
         diagMaxWorldNs = 0;
         diagGcCount = gcCount;
         diagGcMillis = gcMillis;
+        diagGapNsSum = 0L;
+        diagMaxGapNs = 0L;
+        diagMaxVerts = 0L;
+        diagUploadBytes = upBytes;
+        diagUploadNs = world != null ? world.uploadedNs() : 0L;
+        diagUploadCount = world != null ? world.uploadCount() : 0L;
     }
 
     private String diagPhase() {

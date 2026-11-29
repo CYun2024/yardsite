@@ -15,13 +15,15 @@ import org.jetbrains.annotations.Nullable;
  * TerraBlender 兼容版 {@code mr_epic_terrain_compatible}。两者都把主世界改成 -64..512、
  * 噪声竖直范围 512（上沿 448），山头完全不是原版的量级，山系也动不动上万格宽。
  *
- * <p>认到之后改两件事：
+ * <p>认到之后改三件事：
  * <ul>
  *   <li><b>山头不再截断在 300</b>：选址图和落点规划的山头上限抬到 {@link #TALL_PEAK_TOP_Y}
  *       （{@link SurfaceProbe} 会再按维度和噪声范围夹一次）。不抬的话 300 以上整座山被拍平，
  *       建筑原点也会定到半山腰。</li>
  *   <li><b>大沙盘按配置加宽</b>：见 {@link #selectRadius}，±2000 在这种地形上常常整张图都在
- *       同一座山上。</li>
+ *       同一座山上，所以默认放到 ±4000（0.1.2~0.1.3 是 ±8000，单格要盖 250 格方块，太糊）。</li>
+ *   <li><b>柱数和竖向比例跟着范围走</b>：见 {@code site.epicSandboxColumns} / {@code site.epicRelief}；
+ *       区块精读的窗口也单独收窄（{@code ChunkSitePlanner#EPIC_RADIUS}）。</li>
  * </ul>
  *
  * <p><b>两路都认</b>：这俩包都是 Modrinth 把数据包打成 jar 的（jar 里一个类都没有，modid 是打包时
@@ -32,6 +34,12 @@ public final class EpicTerrainCompat {
 
     /** 认到之后的山头上限（格，绝对 y）：它的噪声上沿是 448，这里留够余量再夹。 */
     public static final int TALL_PEAK_TOP_Y = 500;
+    /**
+     * 常规档的覆盖半径（格）：大沙盘的竖向比例、柱数档位和自动切层的门槛都以它当基准。
+     * 史诗地形默认是它的 2 倍宽（±4000），竖向比例按同样的方块长度等比放大，
+     * 山体轮廓才和不装史诗地形时一个比例（见 {@code SiteTerrainRenderer#reliefSpan}）。
+     */
+    public static final int REFERENCE_RADIUS = 2000;
     /** 完整版 + 兼容版的 modid（Modrinth 打 jar 时起的名字）。 */
     private static final String[] MOD_IDS = {"mr_epicterrain", "mr_epic_terrain_compatible"};
     /** 它的数据命名空间（{@code data/etn/...}）。 */

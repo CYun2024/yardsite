@@ -95,10 +95,14 @@ public final class YardSiteConfig {
     public static final IntValue SITE_SELECT_RADIUS = new IntValue("site.selectRadius");
     public static final IntValue SITE_SELECT_RADIUS_EPIC = new IntValue("site.selectRadiusEpic");
     public static final IntValue SITE_SANDBOX_COLUMNS = new IntValue("site.sandboxColumns");
+    public static final IntValue SITE_EPIC_SANDBOX_COLUMNS = new IntValue("site.epicSandboxColumns");
+    public static final DoubleValue SITE_EPIC_RELIEF = new DoubleValue("site.epicRelief");
     public static final IntValue SITE_SAMPLE_THREADS = new IntValue("site.sampleThreads");
     public static final IntValue SITE_SPAWN_CHUNK_RADIUS = new IntValue("site.spawnChunkRadius");
     public static final BoolValue SITE_EARLY_ENTRY = new BoolValue("site.earlyEntry");
     public static final BoolValue SITE_INSTANT_REVEAL = new BoolValue("site.instantReveal");
+    public static final EnumValue<SandboxRevealStyle> SANDBOX_REVEAL =
+            new EnumValue<>("site.sandboxReveal", SandboxRevealStyle.class);
     public static final BoolValue SITE_REVEAL_ANIM = new BoolValue("site.revealAnim");
     public static final DoubleValue REVEAL_LINE_WIDTH = new DoubleValue("site.revealLineWidth");
     public static final BoolValue REVEAL_LINE_GLOW = new BoolValue("site.revealLineGlow");

@@ -32,6 +32,15 @@ public final class Platform {
 
         ClientPlatform client();
 
+        /** 沙盘几何的显存缓冲（两边 {@code VertexBuffer} API 不同，见 {@link SiteVbo}）。 */
+        SiteVbo newVbo();
+
+        /**
+         * 落成「世界坐标直绘」用的 shader（{@code yardsite:reveal}）。
+         * {@code null} = 没注册成功（资源包缺 shader / 加载器差异），调用方退回逐帧打包路径。
+         */
+        net.minecraft.client.renderer.ShaderInstance revealShader();
+
         /** 1.20.1 用 {@code registryOrThrow}，1.21.1 用 {@code lookupOrThrow}；核心不碰这个区别。 */
         RandomState createRandomState(NoiseGeneratorSettings settings, RegistryAccess registries, long seed);
 
@@ -72,6 +81,16 @@ public final class Platform {
 
     public static ClientPlatform client() {
         return get().client();
+    }
+
+    /** 新开一块沙盘几何的显存缓冲；调用方负责 {@link SiteVbo#close()}。 */
+    public static SiteVbo newVbo() {
+        return get().newVbo();
+    }
+
+    /** 落成世界坐标直绘的 shader；{@code null} = 不可用（调用方退回逐帧打包）。 */
+    public static net.minecraft.client.renderer.ShaderInstance revealShader() {
+        return get().revealShader();
     }
 
     public static RandomState createRandomState(NoiseGeneratorSettings settings, RegistryAccess registries, long seed) {

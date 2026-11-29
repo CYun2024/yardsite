@@ -50,6 +50,16 @@ public final class ForgePlatform implements Platform.Backend {
     }
 
     @Override
+    public dev.yard.site.platform.SiteVbo newVbo() {
+        return new ForgeVbo();
+    }
+
+    @Override
+    public net.minecraft.client.renderer.ShaderInstance revealShader() {
+        return ForgeVbo.revealShader();
+    }
+
+    @Override
     public RandomState createRandomState(NoiseGeneratorSettings settings, RegistryAccess registries, long seed) {
         return RandomState.create(settings, registries.lookupOrThrow(Registries.NOISE), seed);
     }

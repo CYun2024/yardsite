@@ -4,6 +4,7 @@ import dev.yard.site.YardSiteConfig;
 import dev.yard.site.api.SiteLink;
 import dev.yard.site.api.SiteLinks;
 import dev.yard.site.platform.Platform;
+import dev.yard.site.view.SitePrewarm;
 import dev.yard.site.view.SiteRevealHandoff;
 import dev.yard.site.view.YardSiteScreen;
 import dev.yard.site.worldgen.SiteSelection;
@@ -25,6 +26,22 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(CreateWorldScreen.class)
 public abstract class CreateWorldScreenMixin {
+
+    /**
+     * 界面一亮出来就后台预热（见 {@link SitePrewarm}）：玩家填世界名/调种子一般有好几秒，
+     * 够把首开沙盘的类加载/JIT/静态表在后台跑热，等点「创建新的世界」弹图时就不冷了。
+     * 界面每次打开/改窗口大小都会走 init，{@link SitePrewarm} 自己保证一次 JVM 只跑一次。
+     */
+    @Inject(method = "init", at = @At("TAIL"))
+    private void yardsite$prewarmSite(CallbackInfo ci) {
+        if (!YardSiteConfig.SPAWN_SITE_SELECT.get()) return;
+        SiteLink link = SiteLinks.get();
+        // 和庭院系列一起装时，由它自己决定要不要弹（例如「开局自动生成旅社」关掉就不弹）
+        if (link != null && !link.siteSelectEnabled()) return;
+
+        WorldCreationContext context = ((CreateWorldScreen) (Object) this).getUiState().getSettings();
+        SitePrewarm.kick(context);
+    }
 
     @Inject(method = "onCreate", at = @At("HEAD"), cancellable = true)
     private void yardsite$openSiteSelect(CallbackInfo ci) {

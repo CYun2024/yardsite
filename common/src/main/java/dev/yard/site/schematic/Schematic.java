@@ -16,8 +16,14 @@ import java.util.Map;
  */
 public final class Schematic {
 
-    /** 单边上限：线框编码按 11 位存角点坐标，1024 已经够任何建筑用了。 */
-    public static final int MAX_SIDE = 1024;
+    /**
+     * 单边上限。
+     *
+     * <p>不是拍脑袋定的：线框要把角点量化到 1/16 格再塞进 15 位（{@code SchematicOutline.SHIFT}），
+     * 32767/16 ≈ 2047.9 格就是这套编码的物理边界，所以 2048 是硬顶——再大线框会开始互相压扁。
+     * 总格数另由 {@code structure.maxVoxels} 和 {@code SchematicReader.HARD_VOXEL_CAP} 管。
+     */
+    public static final int MAX_SIDE = 2048;
 
     public final String name;
     public final String author;
@@ -70,6 +76,17 @@ public final class Schematic {
         this.maxY = solid == 0 ? 0 : high;
     }
 
+    /**
+     * 直接拿现成的体素内容建一份结构（村庄模板从原版 NBT 读出来时用这条）。
+     *
+     * <p>{@code cells} 的下标是 {@code (y * sizeZ + z) * sizeX + x}，-1 = 空；
+     * {@code ids}/{@code props} 是调色板，同一份内容只放一次。
+     */
+    public static Schematic of(String name, int sizeX, int sizeY, int sizeZ,
+                               int[] cells, List<String> ids, List<Map<String, String>> props) {
+        return new Schematic(name, "", sizeX, sizeY, sizeZ, cells, ids, props);
+    }
+
     /** 这一格的调色板下标；越界或空返回 -1。 */
     public int cell(int x, int y, int z) {
         if (x < 0 || y < 0 || z < 0 || x >= sizeX || y >= sizeY || z >= sizeZ) return -1;
@@ -78,6 +95,11 @@ public final class Schematic {
 
     public boolean solid(int x, int y, int z) {
         return cell(x, y, z) >= 0;
+    }
+
+    /** 总体积（长×宽×高，含空气）：判断「要不要为它预先算几何」用。 */
+    public long voxelCount() {
+        return (long) sizeX * sizeY * sizeZ;
     }
 
     /** 这一格是什么方块（空返回空串）。 */

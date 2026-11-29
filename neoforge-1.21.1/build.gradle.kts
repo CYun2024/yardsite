@@ -1,3 +1,4 @@
+import org.gradle.jvm.tasks.Jar
 import java.util.Properties
 
 plugins {
@@ -120,12 +121,32 @@ afterEvaluate {
         }
         tasks.register<Copy>("copyJarToDist") {
             group = "build"
-            description = "Copy this shell's jar into dist/"
-            from(layout.buildDirectory.dir("libs")) {
-                include("*.jar")
-                exclude("*-sources.jar", "*-javadoc.jar")
-            }
+            description = "Copy this shell's current jar into dist/ and remove stale yardsite jars"
+            // 只拷当前 jar：build/libs 会累积历史版本，整个目录拷过去就会把旧版本一起带进 dist
+            outputs.upToDateWhen { false }
+            val jarTask = tasks.named<Jar>("jar")
+            from(jarTask)
             into(distTarget)
+            include("*.jar")
+            exclude("*-sources.jar", "*-javadoc.jar")
+            doFirst {
+                val current = jarTask.get().archiveFileName.get()
+                // 文件名形如 yardsite-0.3.0+1.21.1-neoforge.jar：只清同一加载器外壳的旧版本，
+                // 别把 forge 外壳的 jar 也删了。
+                val loaderSuffix = current.substring(current.indexOf('+'))
+                layout.buildDirectory.dir("libs").get().asFile.listFiles()?.forEach { f ->
+                    if (f.name.startsWith("yardsite-") && f.name.endsWith(loaderSuffix)
+                            && f.name != current) {
+                        f.delete()
+                    }
+                }
+                distTarget.listFiles()?.forEach { f ->
+                    if (f.name.startsWith("yardsite-") && f.name.endsWith(loaderSuffix)
+                            && f.name != current) {
+                        f.delete()
+                    }
+                }
+            }
         }
         tasks.named("build") { finalizedBy("copyJarToDist") }
     }

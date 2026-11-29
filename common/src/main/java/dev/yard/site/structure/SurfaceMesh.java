@@ -44,19 +44,26 @@ public final class SurfaceMesh {
     public final byte[] cull;
     /** 每面所属方块的底面（世界 y）：扫描线扫到这里就露出这一面。 */
     public final float[] floorY;
+    /**
+     * 每面被涂的群系 tint 色（{@link SurfaceLook.Piece#tint}，0xFFFFFF = 没涂过）：
+     * 想按群系重染的调用方（沙盘地物把树叶染成本群系叶色）靠它算换算比，
+     * 村庄这类不重染的直接忽略。
+     */
+    public final int[] tint;
     /** 面的数量。 */
     public final int count;
     /** 整份结构的最低点和最高点（世界 y），给扫描线定时长用。 */
     public final float lowY;
     public final float highY;
 
-    private SurfaceMesh(float[] pos, int[] color, float[] normal, byte[] cull, float[] floorY, int count,
-                        float lowY, float highY) {
+    private SurfaceMesh(float[] pos, int[] color, float[] normal, byte[] cull, float[] floorY,
+                        int[] tint, int count, float lowY, float highY) {
         this.pos = pos;
         this.color = color;
         this.normal = normal;
         this.cull = cull;
         this.floorY = floorY;
+        this.tint = tint;
         this.count = count;
         this.lowY = lowY;
         this.highY = highY;
@@ -190,8 +197,9 @@ public final class SurfaceMesh {
         }
         if (g.count == 0) {
             return new SurfaceMesh(new float[0], new int[0], new float[0], new byte[0], new float[0],
-                    0, oy, oy + 1);
+                    new int[0], 0, oy, oy + 1);
         }
+
         SurfaceMesh mesh = g.toMesh(Math.max(lowY, oy), Math.max(highY, oy + 1));
         YardSiteLog.debug("落成面表：" + mesh.count + " 个面（" + schematic.solidCount + " 格，"
                 + (System.nanoTime() - started) / 1_000_000L + " ms）");
@@ -300,7 +308,8 @@ public final class SurfaceMesh {
         for (AABB box : boxes) {
             for (int face = 0; face < 6; face++) {
                 pieces[n++] = new SurfaceLook.Piece(corners(box, face),
-                        FACE_NORMALS[face][0], FACE_NORMALS[face][1], FACE_NORMALS[face][2], rgb, false);
+                        FACE_NORMALS[face][0], FACE_NORMALS[face][1], FACE_NORMALS[face][2], rgb,
+                        false, 0xFFFFFF);
             }
         }
         return new SurfaceLook(false, fullCube, occludes, pieces);
@@ -343,6 +352,7 @@ public final class SurfaceMesh {
         float[] normal = new float[6 * 3 * 64];
         byte[] cull = new byte[6 * 64];
         float[] floorY = new float[6 * 64];
+        int[] tint = new int[6 * 64];
         int count;
 
         void piece(SurfaceLook.Piece piece, double grain, boolean[] occludes,
@@ -378,6 +388,7 @@ public final class SurfaceMesh {
             normal[count * 3 + 2] = wnz;
             cull[count] = (byte) (piece.doubleSided() ? 0 : 1);
             floorY[count] = oy + y;
+            tint[count] = piece.tint();
             count++;
         }
 
@@ -388,6 +399,7 @@ public final class SurfaceMesh {
             normal = Arrays.copyOf(normal, normal.length * 2);
             cull = Arrays.copyOf(cull, n * 2);
             floorY = Arrays.copyOf(floorY, n * 2);
+            tint = Arrays.copyOf(tint, n * 2);
         }
 
         SurfaceMesh toMesh(float lowY, float highY) {
@@ -399,6 +411,7 @@ public final class SurfaceMesh {
             float[] nrm = new float[count * 3];
             byte[] cl = new byte[count];
             float[] fy = new float[count];
+            int[] tn = new int[count];
             for (int i = 0; i < count; i++) {
                 int src = order[i];
                 System.arraycopy(pos, src * 12, p, i * 12, 12);
@@ -406,8 +419,9 @@ public final class SurfaceMesh {
                 System.arraycopy(normal, src * 3, nrm, i * 3, 3);
                 cl[i] = cull[src];
                 fy[i] = floorY[src];
+                tn[i] = tint[src];
             }
-            return new SurfaceMesh(p, col, nrm, cl, fy, count, lowY, highY);
+            return new SurfaceMesh(p, col, nrm, cl, fy, tn, count, lowY, highY);
         }
 
         /**
@@ -494,6 +508,7 @@ public final class SurfaceMesh {
 
     /** 空表（没开结构模式时用）。 */
     public static SurfaceMesh empty() {
-        return new SurfaceMesh(new float[0], new int[0], new float[0], new byte[0], new float[0], 0, 0, 1);
+        return new SurfaceMesh(new float[0], new int[0], new float[0], new byte[0], new float[0],
+                new int[0], 0, 0, 1);
     }
 }

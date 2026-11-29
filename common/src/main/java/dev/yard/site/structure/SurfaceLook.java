@@ -40,6 +40,11 @@ public final class SurfaceLook {
      * @param nx ny nz    向外法线（单位向量；来自模型绕序，可能不是轴对齐）
      * @param rgb         基础颜色（贴图平均色 / 地图色，已含 tint）
      * @param doubleSided 双面片（十字花草这类模型）：背面也要画，渲染时不做背面剔除
+     * @param tint        这张面被涂过的生物群系 tint 色（0x91BD59 那套）；0xFFFFFF = 没涂过。
+     *                    面表摊平后只剩最终色，想按群系重染的调用方（沙盘地物）要靠它
+     *                    找回「这一面的颜色里有几分 tint」——按方块名猜会误伤樱花叶这类
+     *                    天生不带染色的贴图，所以这里把实际涂的颜色记下来
      */
-    public record Piece(float[] corners, float nx, float ny, float nz, int rgb, boolean doubleSided) {}
+    public record Piece(float[] corners, float nx, float ny, float nz, int rgb, boolean doubleSided,
+                        int tint) {}
 }

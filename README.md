@@ -61,8 +61,8 @@ Each jar targets exactly one "Minecraft version + loader" pair, and the file nam
 
 | File | For |
 |---|---|
-| `yardsite-0.2.2+1.21.1-neoforge.jar` | Minecraft 1.21.1 · NeoForge 21.1.x · Java 21 |
-| `yardsite-0.2.2+1.20.1-forge.jar` | Minecraft 1.20.1 · Forge 47.x · Java 17 |
+| `yardsite-0.3.0+1.21.1-neoforge.jar` | Minecraft 1.21.1 · NeoForge 21.1.x · Java 21 |
+| `yardsite-0.3.0+1.20.1-forge.jar` | Minecraft 1.20.1 · Forge 47.x · Java 17 |
 
 Drop it into `mods/`. No required dependencies. See [CHANGELOG.md](CHANGELOG.md) for what changed.
 
@@ -79,13 +79,16 @@ Configuration file: `config/yardsite-common.toml`.
 | Key | Default | Description |
 |---|---|---|
 | `site.spawnSiteSelect` | `true` | Display the selection screen when creating a new world; disable to use the vanilla spawn procedure |
-| `site.selectRadius` | `2000` | Selection map radius (blocks) |
-| `site.selectRadiusEpic` | `8000` | Selection map radius for Epic Terrain (blocks) |
-| `site.sandboxColumns` | `256` | Maximum number of columns per side of the selection map |
+| `site.selectRadius` | `2000` | Blocks represented by one sandbox column; sets map detail, not a boundary (the map can be dragged without a range limit) |
+| `site.selectRadiusEpic` | `8000` | Same column scale under Epic Terrain (wider view, coarser columns) |
+| `site.sandboxColumns` | `128` | Columns per side of the selection map (fixed tier; larger radii only coarsen it. 256/512 are ×4/×16 the cost) |
+| `site.epicSandboxColumns` | `96` | Columns per side under Epic Terrain (~167 blocks per column at ±8000; 64 is coarser and faster, 128 is finer but takes ~16 s to sample) |
+| `site.epicRelief` | `3.0` | Vertical exaggeration under Epic Terrain (1 = true 1:1; 2.67 = same ratio as the normal sandbox) |
 | `site.sampleThreads` | `0` | Sampler thread count; 0 for automatic |
 | `site.spawnChunkRadius` | `3` | Spawn chunk radius kept loaded after entering the world |
 | `site.earlyEntry` | `false` | Enter the world after waiting for 9 spawn chunks only |
-| `site.instantReveal` | `false` | Disable the growth animation of selection map columns |
+| `site.instantReveal` | `false` | Disable the fade-in animation of selection map columns |
+| `site.sandboxReveal` | `BLOCK` | How new terrain appears on the selection map: `BLOCK` = per-tile fade-in (default), `COLUMN` = per-column fade-in (experimental) |
 | `site.revealAnim` | `true` | Play the reveal animation before entering the world |
 | `site.revealSurface` | `true` | Draw the building as surface geometry during the reveal |
 | `site.revealSurfaceScan` | `true` | Fill the surface from bottom to top with a scan frame |
@@ -99,7 +102,7 @@ Configuration file: `config/yardsite-common.toml`.
 | `structure.offsetX/Y/Z` | `0` | Structure offset (blocks) |
 | `structure.place` | `true` | Generate the building during world creation |
 | `structure.flatten` | `true` | Flatten the footprint before placement |
-| `structure.maxVoxels` | `4000000` | Maximum readable structure volume |
+| `structure.maxVoxels` | `4000000` | Maximum readable structure volume (up to 100,000,000; about 1.5 GB of heap at the cap) |
 | `structure.maxLines` | `12000` | Maximum number of reveal wireframe segments |
 | `structure.showInfo` | `false` | Display structure information on the selection map |
 

@@ -30,6 +30,15 @@ import java.util.stream.Stream;
  */
 public final class SchematicStructure {
 
+    /**
+     * 读到结构后顺手算折角棱的体积门槛（格）。
+     *
+     * <p>盒子几何要一份和体素表同样长的格级索引（4 B/格），折角棱还要再排一次序，
+     * 千万格以上在主线程上又慢又吃内存。超过这个数就只把体素表读进来，几何留到
+     * 真正画线框时再懒算——反正那时也不在进世界的关键路径上。
+     */
+    private static final long PREBAKE_OUTLINE_MAX_VOXELS = 12_000_000L;
+
     private static String cachedKey = "";
     private static long cachedMtime;
     private static Schematic cached;
@@ -177,10 +186,18 @@ public final class SchematicStructure {
             cachedKey = key;
             cachedMtime = mtime;
             lastError = "";
-            YardSiteLog.debug("读到结构（" + SchematicReader.formatName(path) + "）："
-                    + cached.describe() + "，折角棱 " + creaseEdgesOf(cached).rawCount + " 条合并成 "
-                    + creaseEdgesOf(cached).count + " 条，耗时 "
-                    + (System.currentTimeMillis() - startedAt) + " ms");
+            if (cached.voxelCount() <= PREBAKE_OUTLINE_MAX_VOXELS) {
+                YardSiteLog.debug("读到结构（" + SchematicReader.formatName(path) + "）："
+                        + cached.describe() + "，折角棱 " + creaseEdgesOf(cached).rawCount + " 条合并成 "
+                        + creaseEdgesOf(cached).count + " 条，耗时 "
+                        + (System.currentTimeMillis() - startedAt) + " ms");
+            } else {
+                // 大结构不在读取时就建几何：盒子索引和折角棱要再吃一份和体素表同量级的内存，
+                // 在主线程上也会卡住界面。留到真正要画线框时再算（懒加载）。
+                YardSiteLog.debug("读到结构（" + SchematicReader.formatName(path) + "）："
+                        + cached.describe() + "，体积较大，折角棱延后到渲染时再算，读入耗时 "
+                        + (System.currentTimeMillis() - startedAt) + " ms");
+            }
         } catch (Throwable t) {
             cached = null;
             cachedKey = "";

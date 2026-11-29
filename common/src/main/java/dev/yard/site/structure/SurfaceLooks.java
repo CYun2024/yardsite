@@ -209,11 +209,15 @@ public final class SurfaceLooks {
 
         int rgb = quad.spriteColor();
         if (rgb == 0) rgb = mapColor;
-        if (quad.tinted()) rgb = multiply(rgb, tint(id));
+        int tint = 0xFFFFFF;
+        if (quad.tinted()) {
+            tint = tint(id);
+            rgb = multiply(rgb, tint);
+        }
 
         // 非轴对齐的面（十字花草、斜撑）vanilla 本来就不做背面剔除，这里照样标成双面
         boolean doubleSided = Math.abs(nx) < 0.99F && Math.abs(ny) < 0.99F && Math.abs(nz) < 0.99F;
-        return new SurfaceLook.Piece(corners, nx, ny, nz, rgb, doubleSided);
+        return new SurfaceLook.Piece(corners, nx, ny, nz, rgb, doubleSided, tint);
     }
 
     /** 形状盒的六个面，给拿不到模型的方块兜底。 */
@@ -227,7 +231,8 @@ public final class SurfaceLooks {
         for (AABB box : use) {
             for (int face = 0; face < 6; face++) {
                 pieces.add(new SurfaceLook.Piece(faceCorners(box, face),
-                        FACE_NORMALS[face][0], FACE_NORMALS[face][1], FACE_NORMALS[face][2], rgb, false));
+                        FACE_NORMALS[face][0], FACE_NORMALS[face][1], FACE_NORMALS[face][2], rgb,
+                        false, 0xFFFFFF));
             }
         }
         return pieces;

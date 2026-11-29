@@ -62,8 +62,8 @@
 
 | 文件 | 适用 |
 |---|---|
-| `yardsite-0.2.2+1.21.1-neoforge.jar` | Minecraft 1.21.1 · NeoForge 21.1.x · Java 21 |
-| `yardsite-0.2.2+1.20.1-forge.jar` | Minecraft 1.20.1 · Forge 47.x · Java 17 |
+| `yardsite-0.3.0+1.21.1-neoforge.jar` | Minecraft 1.21.1 · NeoForge 21.1.x · Java 21 |
+| `yardsite-0.3.0+1.20.1-forge.jar` | Minecraft 1.20.1 · Forge 47.x · Java 17 |
 
 放进 `mods/` 即可，无必需前置。版本变更见 [CHANGELOG.md](CHANGELOG.md)。
 
@@ -80,13 +80,16 @@
 | 键 | 默认值 | 说明 |
 |---|---|---|
 | `site.spawnSiteSelect` | `true` | 创建新世界时显示选区界面；关闭后按原版流程生成出生点 |
-| `site.selectRadius` | `2000` | 选区地图覆盖半径（格） |
-| `site.selectRadiusEpic` | `8000` | 史诗地形下的选区半径（格） |
-| `site.sandboxColumns` | `256` | 选区地图单边柱体数量上限 |
+| `site.selectRadius` | `2000` | 一根柱子代表多少格方块；只决定显示尺度，不是地图边界（地图可无限拖动） |
+| `site.selectRadiusEpic` | `8000` | 史诗地形下的同一尺度（视野更宽、柱子更粗） |
+| `site.sandboxColumns` | `128` | 选区地图每边柱体数量（固定档位，不随范围变化；256/512 更细但开销 ×4/×16） |
+| `site.epicSandboxColumns` | `96` | 史诗地形下的柱体数量（±8000 时一根柱子约 167 格；64 更粗更快，128 更细但采样约 16 秒） |
+| `site.epicRelief` | `3.0` | 史诗地形下沙盘的竖向夸张倍数（1 = 真实 1:1；2.67 = 与常规沙盘同比例；6 以上见尖峰） |
 | `site.sampleThreads` | `0` | 采样线程数；0 表示自动 |
 | `site.spawnChunkRadius` | `3` | 进入世界后保留的出生点区块半径 |
 | `site.earlyEntry` | `false` | 仅等待 9 个出生点区块即进入世界 |
-| `site.instantReveal` | `false` | 选区柱体不播放入场生长动画 |
+| `site.instantReveal` | `false` | 选区柱体不播放入场淡入动画 |
+| `site.sandboxReveal` | `BLOCK` | 选区地图新地形显形方式：`BLOCK` = 整块淡入（默认），`COLUMN` = 逐柱淡入（试用） |
 | `site.revealAnim` | `true` | 进入世界前播放落成动画 |
 | `site.revealSurface` | `true` | 落成动画以表面模型绘制建筑 |
 | `site.revealSurfaceScan` | `true` | 表面自下而上逐层填充并显示扫描框 |
@@ -100,7 +103,7 @@
 | `structure.offsetX/Y/Z` | `0` | 结构整体偏移（格） |
 | `structure.place` | `true` | 创建世界时生成建筑 |
 | `structure.flatten` | `true` | 落成前整平占地范围 |
-| `structure.maxVoxels` | `4000000` | 可读取结构的体积上限 |
+| `structure.maxVoxels` | `4000000` | 可读取结构的体积上限（最高 1 亿格，约需 1.5 GB 堆内存） |
 | `structure.maxLines` | `12000` | 落成线框线段数量上限 |
 | `structure.showInfo` | `false` | 在选区地图显示结构信息 |
 

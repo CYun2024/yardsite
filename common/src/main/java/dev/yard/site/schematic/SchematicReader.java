@@ -28,8 +28,22 @@ import java.util.Map;
  */
 public final class SchematicReader {
 
-    /** 总格数上限：超过就不读（几千万格的体素表会直接把内存吃光）。 */
-    private static final int HARD_VOXEL_CAP = 64 * 1024 * 1024;
+    /**
+     * 总格数硬上限：{@code structure.maxVoxels} 就算写成天文数字也不会越过这里。
+     *
+     * <p>1 亿格是「能试但要看着内存用」的量级：体素表本身 {@code int[]} 就是 400 MB，
+     * 再算上盒子几何的格级索引（又是 4 B/格）和棱数据，峰值通常要到 1.5 GB 上下。
+     * 所以这里<b>不</b>当成「放开」——{@link #checkSize} 会按当前可用堆再拦一道，
+     * 内存不够时给一条说得清的异常，而不是让游戏 OOM 掉。
+     */
+    private static final int HARD_VOXEL_CAP = 100_000_000;
+
+    /**
+     * 估内存时每格算多少字节：体素表 4 B + 盒子几何的格级索引 4 B，再给盒子/棱留一倍余量。
+     *
+     * <p>只用于 {@link #checkMemory} 的判断题，不参与任何实际分配。
+     */
+    private static final int BYTES_PER_CELL = 16;
 
     private SchematicReader() {}
 
@@ -145,6 +159,28 @@ public final class SchematicReader {
         if (voxels > HARD_VOXEL_CAP) {
             throw new IOException("结构有 " + voxels + " 格，超过硬上限 " + HARD_VOXEL_CAP);
         }
+        checkMemory(voxels);
+    }
+
+    /**
+     * 按当前可用堆再拦一道：宁可读不进来（日志里说清楚差多少），也别让游戏 OOM 崩掉。
+     *
+     * <p>体素表是稠密的 {@code int[]}，4 B/格；盒子几何还要一份同样长的格级索引，
+     * 加上棱/盒子本身，峰值按 {@link #BYTES_PER_CELL} 估。留四分之一余量给游戏本体。
+     */
+    private static void checkMemory(long voxels) throws IOException {
+        long need = voxels * BYTES_PER_CELL;
+        Runtime rt = Runtime.getRuntime();
+        long used = rt.totalMemory() - rt.freeMemory();
+        long free = Math.max(0L, rt.maxMemory() - used);
+        if (need <= free / 4 * 3) return;
+        throw new IOException("结构有 " + voxels + " 格，预计峰值要 " + mb(need) + " MB，"
+                + "当前可用堆只有 " + mb(free) + " MB（最大堆 " + mb(rt.maxMemory()) + " MB）。"
+                + "请在启动器里把内存调大，或把 structure.maxVoxels 调小");
+    }
+
+    private static String mb(long bytes) {
+        return Long.toString(bytes / (1024L * 1024L));
     }
 
     static int[] emptyCells(int sx, int sy, int sz) {

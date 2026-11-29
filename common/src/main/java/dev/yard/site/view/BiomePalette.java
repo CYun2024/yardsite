@@ -37,7 +37,13 @@ final class BiomePalette {
             Integer now = index.get(id);
             if (now != null) return now;
             int at = biomes.size();
-            biomes.add(new BiomeInfo(id, holder == null ? UNKNOWN_RGB : colorOf(id, holder.value())));
+            int rgb = holder == null ? UNKNOWN_RGB : colorOf(id, holder.value());
+            float temperature = holder == null ? 0.8F
+                    : holder.value().getModifiedClimateSettings().temperature();
+            boolean snowy = temperature < 0.15F || looksSnowy(id);
+            boolean deepWater = id.getPath().contains("deep");
+            FeatureProfile features = holder == null ? FeatureProfile.EMPTY : FeatureProfile.of(holder);
+            biomes.add(new BiomeInfo(id, rgb, temperature, snowy, deepWater, features));
             index.put(id, at);
             return at;
         }
@@ -90,13 +96,49 @@ final class BiomePalette {
         int rgb;
         if (wet) {
             float depth = Mth.clamp((seaLevel - surface) / 30.0F, 0.0F, 1.0F);
-            int shallow = custom != null ? custom : WATER_SHALLOW;
-            int deep = custom != null ? scale(custom, 0.55) : WATER_DEEP;
+            // 温水/冻洋/沼泽各自一套水色，不然整张图的水都是一块蓝；自定义色仍然优先
+            int shallow = custom != null ? custom : waterShallow(id);
+            int deep = custom != null ? scale(custom, 0.55) : waterDeep(id);
             rgb = lerp(shallow, deep, depth);
         } else {
             rgb = custom != null ? custom : baseRgb;
         }
         return scale(rgb, light);
+    }
+
+    /** 浅水色：温水偏青绿、冻洋偏冰蓝、沼泽偏墨绿，其余保持原版蓝。 */
+    private static int waterShallow(@Nullable ResourceLocation id) {
+        if (id != null) {
+            String path = id.getPath();
+            if (path.contains("warm") || path.contains("lukewarm") || path.contains("coral")
+                    || path.contains("reef")) {
+                return 0x45C8C0;
+            }
+            if (path.contains("frozen") || path.contains("ice")) {
+                return 0xD6ECF5;
+            }
+            if (path.equals("swamp") || path.equals("mangrove_swamp")) {
+                return 0x4F6B45;
+            }
+        }
+        return WATER_SHALLOW;
+    }
+
+    private static int waterDeep(@Nullable ResourceLocation id) {
+        if (id != null) {
+            String path = id.getPath();
+            if (path.contains("warm") || path.contains("lukewarm") || path.contains("coral")
+                    || path.contains("reef")) {
+                return 0x1A7A8A;
+            }
+            if (path.contains("frozen") || path.contains("ice")) {
+                return 0x8FC0D8;
+            }
+            if (path.equals("swamp") || path.equals("mangrove_swamp")) {
+                return 0x2A3F2A;
+            }
+        }
+        return WATER_DEEP;
     }
 
     private static int colorOf(ResourceLocation id, Biome biome) {
@@ -151,6 +193,13 @@ final class BiomePalette {
         if (temperature < 0.3F) return Mth.hsvToRgb(0.33F, 0.28F, 0.55F);
         if (temperature < 0.9F) return Mth.hsvToRgb(0.30F, 0.30F + 0.25F * downfall, 0.62F);
         return Mth.hsvToRgb(0.22F, 0.42F, 0.68F);
+    }
+
+    /** 温度已经覆盖大多数雪原；名字里带 snow/frozen/ice 的模组群系再兜一层。 */
+    private static boolean looksSnowy(ResourceLocation id) {
+        String path = id.getPath();
+        return path.contains("snow") || path.contains("frozen") || path.contains("ice")
+                || path.equals("grove") || path.contains("glacier");
     }
 
     /** 同色群系（尤其是模组群系）靠 id 哈希做一点点亮度差，边界才看得出来。 */

@@ -1,0 +1,31 @@
+{
+    "blend": {
+        "func": "add",
+        "srcrgb": "srcalpha",
+        "dstrgb": "1-srcalpha"
+    },
+    "vertex": "yardsite:reveal",
+    "fragment": "yardsite:reveal",
+    "samplers": [],
+    "uniforms": [
+        { "name": "ColorModulator", "type": "float", "count": 4, "values": [ 1.0, 1.0, 1.0, 1.0 ] },
+        { "name": "Eye", "type": "float", "count": 4, "values": [ 0.0, 0.0, 0.0, 0.0 ] },
+        { "name": "Look", "type": "float", "count": 4, "values": [ 0.0, 0.0, 1.0, 0.0 ] },
+        { "name": "Right", "type": "float", "count": 4, "values": [ 1.0, 0.0, 0.0, 0.0 ] },
+        { "name": "Up", "type": "float", "count": 4, "values": [ 0.0, 1.0, 0.0, 0.0 ] },
+        { "name": "Kx", "type": "float", "count": 1, "values": [ 1.0 ] },
+        { "name": "Ky", "type": "float", "count": 1, "values": [ 1.0 ] },
+        { "name": "Viewport", "type": "float", "count": 4, "values": [ 1.0, 1.0, 0.0, 0.0 ] },
+        { "name": "OrthoWeight", "type": "float", "count": 1, "values": [ 0.0 ] },
+        { "name": "OrthoRowX", "type": "float", "count": 4, "values": [ 1.0, 0.0, 0.0, 0.0 ] },
+        { "name": "OrthoRowY", "type": "float", "count": 4, "values": [ 0.0, 1.0, 0.0, 0.0 ] },
+        { "name": "OrthoOrigin", "type": "float", "count": 4, "values": [ 0.0, 0.0, 0.0, 0.0 ] },
+        { "name": "OrthoPxPerBlock", "type": "float", "count": 1, "values": [ 1.0 ] },
+        { "name": "OrthoWidthScale", "type": "float", "count": 1, "values": [ 1.0 ] },
+        { "name": "OrthoShift", "type": "float", "count": 4, "values": [ 0.0, 0.0, 0.0, 0.0 ] },
+        { "name": "StartFocus", "type": "float", "count": 4, "values": [ 0.0, 0.0, 0.0, 0.0 ] },
+        { "name": "BaseY", "type": "float", "count": 1, "values": [ 0.0 ] },
+        { "name": "HeightScale", "type": "float", "count": 1, "values": [ 1.0 ] },
+        { "name": "FarDepth", "type": "float", "count": 1, "values": [ 4096.0 ] }
+    ]
+}

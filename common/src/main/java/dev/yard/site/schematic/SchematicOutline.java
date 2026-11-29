@@ -30,7 +30,7 @@ import java.util.Arrays;
  */
 public final class SchematicOutline {
 
-    /** 每个坐标 15 位：1/16 格为单位，最大 32767/16 ≈ 2048 格，比 {@link Schematic#MAX_SIDE} 还宽。 */
+    /** 每个坐标 15 位：1/16 格为单位，最大 32767/16 ≈ 2047.9 格 —— 这正是 {@link Schematic#MAX_SIDE} 取 2048 的依据。 */
     private static final int SHIFT = 15;
     private static final int MASK = (1 << SHIFT) - 1;
     /** 坐标量化单位：一格分 {@value} 份。原版方块形状全是 1/16 的整数倍。 */

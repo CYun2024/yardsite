@@ -5,18 +5,26 @@ import dev.yard.site.api.SitePlan;
 import dev.yard.site.schematic.Schematic;
 import dev.yard.site.schematic.SchematicTransform;
 import dev.yard.site.worldgen.SiteRevealState;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.protocol.game.ClientboundLightUpdatePacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.Property;
+import net.minecraft.world.level.lighting.LevelLightEngine;
 
+import java.util.BitSet;
 import java.util.Map;
 import java.util.Optional;
 
@@ -33,6 +41,9 @@ import java.util.Optional;
  *   <li><b>整平</b>（{@code structure.flatten}）：地基往下补 {@value #FOUNDATION_DEPTH} 格、占地范围里
  *       从地基到屋顶高度清空。坡地、树下、水边也能盖得方正，不然一半方块会埋在土里、树会从客厅穿出去。</li>
  *   <li><b>铺方块</b>：按 y 从下往上（和落成动画的扫描线同一个方向），空气不写。</li>
+ *   <li><b>重算光照</b>：铺完把写过的每个位置重新喂给光照引擎（见 {@code Job#relightStep}），
+ *       否则增量传播在"一 tick 几千格 + 邻居 section 还没点亮"的场景下会漏网，
+ *       进世界后部分角落保持死黑/死亮，直到别的更新路过才恢复。</li>
  * </ol>
  *
  * <p>方块状态会跟着 {@link SchematicTransform} 一起镜像/旋转（楼梯、门、栅栏的朝向不会错位）。
@@ -55,6 +66,22 @@ public final class SchematicPlacer {
     /** 地基往下补几格（不够就补到碰着实地为止）。 */
     private static final int FOUNDATION_DEPTH = 4;
     private static final BlockState FILL = Blocks.DIRT.defaultBlockState();
+    /** 重算光照阶段每 tick 重新喂给光照引擎多少个位置（重活由原版自己的光照预算消化）。 */
+    private static final int RELIGHT_PER_TICK = 4_096;
+    /**
+     * 光照重算完成之后、补发光照更新包的几个时刻（相对完成时刻的 tick 数）。
+     *
+     * <p>为什么要补发：光照是在<b>玩家还在加载</b>那段时间改的。原版把光照变更转成
+     * {@code ClientboundLightUpdatePacket} 的路径是 {@code ChunkHolder#sectionLightChanged} →
+     * 下一次 {@code broadcastChanges}，而它<b>只给「已经跟踪这块区块」的玩家发</b>。玩家的
+     * 区块包还在路上（客户端还没建出这块 chunk）时，这个包会被客户端直接丢掉
+     * （{@code ClientPacketListener#handleLightUpdate} 找不到 chunk 就 return），于是客户端
+     * 永久停在「旧光照」上 —— 表现就是某个角落死黑，直到旁边放个方块触发一次方块更新才恢复。
+     *
+     * <p>补发几轮是给「区块包比光照包晚到」这种时序兜底：玩家进世界后，客户端一定已经有
+     * 那块 chunk 了，这时再发一次同样内容的光照包就能落地。
+     */
+    private static final int[] LIGHT_RESEND_TICKS = {20, 60, 120};
 
     /** 已经接下的活（还没到点）。 */
     private static SitePlan pending;
@@ -97,14 +124,39 @@ public final class SchematicPlacer {
             startAtTick = -1;
         }
         Job current = job;
+        if (current.done) {
+            if (!current.relightDone) {
+                // 铺完了：进入重算光照阶段，每 tick 喂一批位置，喂完才开始补发包
+                if (current.relightStep()) {
+                    current.relightDone = true;
+                    current.relightDoneTick = server.getTickCount();
+                    YardSiteLog.debug("结构光照重算完成：" + current.changes + " 处改动（"
+                            + current.relightTicks + " tick）");
+                }
+                return;
+            }
+            // 补发光照包：玩家进世界之后，按 LIGHT_RESEND_TICKS 的节奏各发一轮
+            // （原因见那个常量的注释：光照包在客户端还没有这块区块时会被丢掉）
+            if (current.resendRound >= LIGHT_RESEND_TICKS.length) {
+                job = null;
+                return;
+            }
+            int due = current.relightDoneTick + LIGHT_RESEND_TICKS[current.resendRound];
+            if (server.getTickCount() < due) return;
+            if (current.level.players().isEmpty()) return;   // 还没人进世界：等下一 tick
+            current.sendLightRound();
+            current.resendRound++;
+            if (current.resendRound >= LIGHT_RESEND_TICKS.length) job = null;
+            return;
+        }
         current.step();
         if (current.done) {
-            job = null;
+            // markBuilt 在铺完那一刻就翻：落成动画不等光照重算
             SiteRevealState.markBuilt();
             YardSiteLog.debug("结构已铺完：" + current.placed + " 格方块"
                     + (current.flatten ? "，整平 " + current.cleared + " 格" : "")
                     + "，用了 " + current.ticks + " tick（" + (System.currentTimeMillis() - current.startedAt)
-                    + " ms）");
+                    + " ms），开始重算光照（" + current.changes + " 处改动）");
         }
     }
 
@@ -139,6 +191,22 @@ public final class SchematicPlacer {
         int cleared;
         int ticks;
         boolean done;
+        /**
+         * 改过多少格（只计数，不再存坐标）。
+         *
+         * <p>以前是 {@code LongArrayList} 把每个位置都存下来，等一个 1 亿格的结构落成，
+         * 光这张表就是 800 MB —— 而它只用来在日志里报个数（光照重算早就改成扫整块区域了）。
+         */
+        long changes;
+        /** 改到过的区块（打包 ChunkPos）：补发光照包时按这个集合发，别把整个维度都发一遍。 */
+        final LongOpenHashSet chunkPositions = new LongOpenHashSet();
+        int relightCursor;
+        int relightTicks;
+        /** 整块区域扫光照的游标（见 {@link #relightStep}）。 */
+        int rlX, rlY, rlZ;
+        boolean relightDone;
+        int relightDoneTick;
+        int resendRound;
 
         Job(ServerLevel level, SitePlan plan, Schematic schematic,
             SchematicTransform transform, boolean flatten) {
@@ -155,6 +223,10 @@ public final class SchematicPlacer {
             this.height = schematic.sizeY;
             this.states = blockStates(schematic, transform);
             if (!flatten) phase = 1;
+            // 光照重算游标：占地区域外扩 1 格（传播的边界），y 从地基往下再多一格到屋顶
+            this.rlX = ox - 1;
+            this.rlY = Math.max(level.getMinBuildHeight(), oy - FOUNDATION_DEPTH - 1);
+            this.rlZ = oz - 1;
         }
 
         /** 这一 tick 写一批，写完推进游标；没活干就收工。 */
@@ -182,12 +254,14 @@ public final class SchematicPlacer {
                 int x = ox + colX;
                 int z = oz + colZ;
                 level.getChunk(x >> 4, z >> 4);
+                chunkPositions.add(ChunkPos.asLong(x >> 4, z >> 4));
                 // 地基以下：只补空的和水，别把石头/矿石换成泥土
                 for (int y = oy - 1; y >= oy - FOUNDATION_DEPTH; y--) {
                     BlockPos pos = new BlockPos(x, y, z);
                     BlockState existing = level.getBlockState(pos);
                     if (existing.isAir() || !existing.getFluidState().isEmpty()) {
                         level.setBlock(pos, FILL, Block.UPDATE_CLIENTS);
+                        changes++;
                         cleared++;
                     }
                     budget--;
@@ -197,6 +271,7 @@ public final class SchematicPlacer {
                     BlockPos pos = new BlockPos(x, y, z);
                     if (!level.getBlockState(pos).isAir()) {
                         level.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+                        changes++;
                         cleared++;
                     }
                     budget--;
@@ -236,8 +311,74 @@ public final class SchematicPlacer {
                         oz + transform.blockZ(lx, lz, sx, sz));
                 if (level.getBlockState(pos) == state) continue;
                 level.setBlock(pos, state, Block.UPDATE_CLIENTS);
+                changes++;
+                chunkPositions.add(ChunkPos.asLong(pos.getX() >> 4, pos.getZ() >> 4));
                 placed++;
             }
+        }
+
+        /**
+         * 重算阶段：把<b>整个占地区域（外扩一格）</b>逐格重新喂给光照引擎，扫完返回 true。
+         *
+         * <p>铺方块时 {@code LevelChunk#setBlockState} 本来就对每格调过一次
+         * {@code LightEngine#checkBlock}，但那时邻居 section 的光照可能还没初始化
+         * （整平的 {@code getChunk} 会临时拉起周边区块，玩家也还没登录），增量传播
+         * 有几处漏网——表现就是进世界后部分角落保持死黑/死亮，直到别的更新路过才恢复。
+         *
+         * <p>以前只重喂「改过的那几格」，但漏光的病灶常常在<b>没被改过</b>的邻格上：
+         * 它的光值被跨区块/未点亮边界卡住了，只有把它自己也喂一遍（引擎会按真实邻居
+         * 重算并比较，不一致才入队）才能补上。所以这里扫的是整块地，改过的格子本来就
+         * 在其中，不再单独走一遍。
+         */
+        boolean relightStep() {
+            int budget = RELIGHT_PER_TICK;
+            int xHi = ox + width;
+            int zHi = oz + depth;
+            int yHi = Math.min(level.getMaxBuildHeight() - 1, oy + height);
+            while (budget > 0) {
+                if (rlZ > zHi) {
+                    relightTicks++;
+                    return true;
+                }
+                level.getLightEngine().checkBlock(new BlockPos(rlX, rlY, rlZ));
+                budget--;
+                if (++rlY > yHi) {
+                    rlY = Math.max(level.getMinBuildHeight(), oy - FOUNDATION_DEPTH - 1);
+                    if (++rlX > xHi) {
+                        rlX = ox - 1;
+                        rlZ++;
+                    }
+                }
+            }
+            relightTicks++;
+            return false;
+        }
+
+        /**
+         * 把这批区块的<b>最新光照</b>重发给当前在这个维度里的玩家。
+         *
+         * <p>只发本建筑覆盖的 y 段（±1 段）：整块都发一遍要几百 KB，没必要。
+         * 客户端拿不到对应 chunk 的时候会直接丢掉这个包，所以 {@link SchematicPlacer}
+         * 会在玩家进世界之后的几个时刻各发一轮。
+         */
+        void sendLightRound() {
+            LevelLightEngine engine = level.getLightEngine();
+            int minSection = engine.getMinLightSection();
+            int count = engine.getLightSectionCount();
+            int i0 = Math.max(0, SectionPos.blockToSectionCoord(oy - FOUNDATION_DEPTH) - minSection - 1);
+            int i1 = Math.min(count - 1, SectionPos.blockToSectionCoord(oy + height) - minSection + 1);
+            BitSet mask = new BitSet();
+            if (i1 >= i0) mask.set(i0, i1 + 1);
+            for (long packed : chunkPositions) {
+                ClientboundLightUpdatePacket packet =
+                        new ClientboundLightUpdatePacket(new ChunkPos(packed), engine, mask, mask);
+                for (ServerPlayer player : level.players()) {
+                    if (player.level() != level) continue;
+                    player.connection.send(packet);
+                }
+            }
+            YardSiteLog.debug("光照补发 " + (resendRound + 1) + "/" + LIGHT_RESEND_TICKS.length
+                    + "：" + chunkPositions.size() + " 块区块，y 段 " + i0 + "~" + i1);
         }
 
         private int volume() {

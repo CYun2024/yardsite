@@ -36,7 +36,20 @@ public final class ChunkLoadDiagnostics {
 
     private static final BlockPos.MutableBlockPos probe = new BlockPos.MutableBlockPos();
 
+    /**
+     * 暂停扫描（落机那几秒用）。
+     *
+     * <p>每次扫描是 25×25＝625 次 {@code chunkAt + getHeight + isSectionCompiled}，
+     * 实测一次几毫秒到十几毫秒 —— 而且它是<b>我们自己的</b>开销，不是世界创建。
+     * 落机只有三到五秒，正是最不能卡的时候；里程碑数据也已经采完了，暂停没有损失。
+     */
+    private static volatile boolean paused;
+
     private ChunkLoadDiagnostics() {}
+
+    public static void setPaused(boolean value) {
+        paused = value;
+    }
 
     /** 由选址界面确认时调用；只用于把「点创建」和「登录」对上。 */
     public static void markCreateAt(long ms) {
@@ -50,6 +63,10 @@ public final class ChunkLoadDiagnostics {
 
     /** 客户端每 tick 调一次；事件注册由平台层负责。 */
     public static void tick() {
+        // 这是临时诊断（见类注释）：一次扫描 625 次 chunkAt + getHeight + isSectionCompiled，
+        // 每秒一次在渲染线程上是 5~15 ms 的尖刺。只在调试会话里跑，别让正常游玩陪测。
+        if (!YardSiteLog.debugEnabled()) return;
+        if (paused) return;
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null) {
             if (loginAtMs != 0L) resetRun();

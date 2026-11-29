@@ -31,4 +31,30 @@ public final class ForgeClientPlatform implements ClientPlatform {
     public Screen messageScreen(Component title) {
         return new GenericDirtMessageScreen(title);
     }
+
+    /**
+     * 1.20.1 的 GUI 深度窗口实测（z 存活梯子，2026-11-23）：有效 pose z ≈ [-1000, +9000] ——
+     * 近平面 1000、远平面 ≈10000、模型视图带 ≈-9000 的平移，和 vanilla 字节码的
+     * (1000, 21000) + (-11000) 不一样（这实例装了分层 GUI 类的库，投影被它接管）。
+     * 沙盘带按这个窗口标定：整体落在文字层（z≈0，深度 ≈0.9）的远侧、远裁剪面之内。
+     */
+    @Override
+    public float guiDepthNearZ() {
+        return -200F;
+    }
+
+    @Override
+    public float guiDepthFarZ() {
+        return -800F;
+    }
+
+    @Override
+    public float guiDepthOverlayZ() {
+        return -100F;
+    }
+
+    @Override
+    public boolean fadeShaderReady() {
+        return ForgeVbo.fadeReady();
+    }
 }
